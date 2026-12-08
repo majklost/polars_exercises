@@ -2,3 +2,7 @@
 .Rproj
 .Rproj.user
 .python
+.venv/
+__pycache__/
+.answers_cache.pkl
+*.tsv

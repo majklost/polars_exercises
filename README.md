@@ -1,3 +1,49 @@
+# Polars Exercises
+
+A [polars](https://pola.rs) port of [guipsamora/pandas_exercises](https://github.com/guipsamora/pandas_exercises)
+(work in progress: chapter 01 is converted, the original pandas README follows below).
+
+## Setup
+
+```bash
+uv sync                      # creates .venv with polars, jupytext, the answer checker, ...
+```
+
+Select the `.venv` interpreter as the kernel in VS Code / Jupyter.
+
+## Files in every exercise folder
+
+| file | what it is |
+|---|---|
+| `exercises.ipynb` / `exercises.py` | the questions, a paired notebook: work in either one (`.py` cells run in VS Code too) |
+| `solutions.ipynb` / `solutions.py` | polars solutions; the notebook shows the expected outputs |
+| `solutions_pandas.py` | the original pandas solution, for comparison |
+
+`exercises.py` and `exercises.ipynb` are paired with [jupytext](https://jupytext.readthedocs.io):
+after editing one of them run `uv run jupytext --sync exercises.ipynb` to update the other.
+
+## Checking your answers
+
+Every checkable step has an answer variable and a check:
+
+```python
+q5 = chipo.height
+check("q5", q5)        # ✅ q5: correct
+```
+
+The reference is the polars `solutions.py` next to the exercise (pandas is not used).
+The check ignores differences that do not change the result (integer vs float width,
+column names/order, row order, a 1x1 DataFrame instead of a scalar, ...) and prints a note when it did.
+Use `check("q5", q5, ordered=True)` when the order matters and `reveal=True` to see the reference answer.
+
+## Maintainer tools
+
+* `tools/convert_pandas.py <folder>`: original notebooks -> `solutions_pandas.py`
+* `tools/build.py <folder>`: generates `exercises.py/.ipynb` from `solutions.py` (never overwrites
+  existing exercises unless `--force-exercises`) and executes `solutions.ipynb`.
+
+---
+
 # Pandas Exercises
 
 Fed up with a ton of tutorials but no easy way to find exercises I decided to create a repo just with exercises to practice pandas.
