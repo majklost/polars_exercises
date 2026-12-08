@@ -64,9 +64,11 @@ def make_exercises(sol_nb):
     nb = nbformat.v4.new_notebook(metadata=dict(sol_nb.metadata))
     nb.cells.append(nbformat.v4.new_code_cell(SETUP))
     prev_code = False
+    step_text = ""
     for cell in sol_nb.cells:
         if cell.cell_type != "code":
             nb.cells.append(cell)
+            step_text = cell.source if prev_code else step_text + cell.source
             prev_code = False
             continue
         src = cell.source
@@ -75,7 +77,8 @@ def make_exercises(sol_nb):
             nb.cells.append(nbformat.v4.new_code_cell(body))
         elif names := answer_names(src):
             lines = [f"{n} = ..." for n in names]
-            lines += [f'check("{n}", {n})' for n in names]
+            opt = ", ordered=True" if "ordered=True" in step_text else ""
+            lines += [f'check("{n}", {n}{opt})' for n in names]
             lines.append(names[-1])
             nb.cells.append(nbformat.v4.new_code_cell("\n".join(lines)))
         elif not prev_code:
@@ -92,7 +95,7 @@ def paired(nb):
     return nb
 
 
-def build(folder: Path, force_exercises: bool, execute: bool) -> None:
+def build(folder: Path, force_exercises: bool, execute: bool, exercises_only: bool = False) -> None:
     sol_py = folder / "solutions.py"
     if not sol_py.exists():
         print(f"skip {folder}: no solutions.py")
@@ -108,6 +111,8 @@ def build(folder: Path, force_exercises: bool, execute: bool) -> None:
         print(f"{folder}: wrote exercises.py / exercises.ipynb")
     else:
         print(f"{folder}: exercises exist, left untouched")
+    if exercises_only:
+        return
 
     out = jupytext.read(sol_py)
     out = paired(out)
@@ -125,6 +130,7 @@ def main() -> None:
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--force-exercises", action="store_true")
     ap.add_argument("--no-execute", action="store_true")
+    ap.add_argument("--exercises-only", action="store_true", help="do not touch solutions.ipynb")
     a = ap.parse_args()
     folders = [Path(f) for f in a.folders]
     if a.all:
@@ -132,7 +138,7 @@ def main() -> None:
     if not folders:
         sys.exit("nothing to build")
     for f in folders:
-        build(f.resolve(), a.force_exercises, not a.no_execute)
+        build(f.resolve(), a.force_exercises, not a.no_execute, a.exercises_only)
 
 
 if __name__ == "__main__":

@@ -75,22 +75,55 @@ def _is_answer_name(name: str) -> bool:
 
 _RUNNER = textwrap.dedent(
     """
-    import os, pickle, runpy, sys
+    # Runs solutions.py cell by cell (jupytext "# %%" cells) and snapshots every
+    # answer variable right after the cell that assigns it, so that later in-place
+    # changes (df.columns = ..., df[...] = ...) cannot alter an earlier answer.
+    import ast, copy, os, pickle, re, sys
     os.environ.setdefault("MPLBACKEND", "Agg")
     src, out = sys.argv[1], sys.argv[2]
-    ns = runpy.run_path(src, run_name="__main__")
-    answers, skipped = {}, []
-    for name, value in ns.items():
-        if not (name.startswith("q") and len(name) > 1 and name[1].isdigit()):
-            continue
+    ANSWER = re.compile(r"^q\\d[0-9a-z_]*$")
+
+    def assigned(tree):
+        names = set()
+        for node in tree.body:
+            targets = []
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+                targets = [node.target]
+            for t in targets:
+                for n in ast.walk(t):
+                    if isinstance(n, ast.Name) and ANSWER.match(n.id):
+                        names.add(n.id)
+        return names
+
+    def snapshot(value):
         if hasattr(value, "collect") and hasattr(value, "explain"):
             value = value.collect()
+        if hasattr(value, "clone"):
+            return value.clone()
         try:
-            pickle.dumps(value)
+            return copy.deepcopy(value)
+        except Exception:
+            return value
+
+    text = open(src, encoding="utf-8").read()
+    cells = re.split(r"^# %%.*$", text, flags=re.M)
+    ns = {"__name__": "__main__", "__file__": src}
+    answers, skipped = {}, []
+    for i, cell in enumerate(cells):
+        if not cell.strip():
+            continue
+        tree = ast.parse(cell, filename=src)
+        exec(compile(tree, f"{src} [cell {i}]", "exec"), ns)
+        for name in assigned(tree):
+            answers[name] = snapshot(ns[name])
+    for name in list(answers):
+        try:
+            pickle.dumps(answers[name])
         except Exception:
             skipped.append(name)
-            continue
-        answers[name] = value
+            del answers[name]
     with open(out, "wb") as fh:
         pickle.dump({"answers": answers, "skipped": skipped}, fh)
     """
@@ -228,36 +261,103 @@ def _compare_frames(
     if got.shape != exp.shape:
         raise Mismatch(f"shape differs: you have {got.shape}, expected {exp.shape}")
 
-    if got.columns != exp.columns:
-        if set(got.columns) == set(exp.columns):
-            notes.append("column order differs from the reference")
-            got = got.select(exp.columns)
-        else:
-            notes.append(
-                f"column names differ (yours: {got.columns}, reference: {exp.columns}); "
-                "compared by position"
-            )
-            got = got.rename(dict(zip(got.columns, exp.columns)))
-
-    for col in exp.columns:
-        g, e = got.schema[col], exp.schema[col]
-        if g != e:
-            if g.is_numeric() and e.is_numeric():
-                continue  # width / int-vs-float: harmless
-            notes.append(f"column {col!r} has dtype {g}, reference has {e}")
+    got = _align_columns(got, exp, notes, ordered)
+    _check_dtypes(got, exp, notes)
 
     kwargs = dict(check_dtypes=False, check_exact=False, rel_tol=REL_TOL, abs_tol=ABS_TOL)
-    try:
-        assert_frame_equal(got, exp, check_row_order=True, **kwargs)
-        return
-    except AssertionError as first:
-        if ordered:
-            raise Mismatch(_first_line(first)) from None
+    exp_rounded = _round_like(got, exp)
+    candidates = [(exp, None)]
+    if exp_rounded is not None:
+        candidates.append(exp_rounded)
+
+    error: Exception | None = None
+    for reference, rounded_note in candidates:
         try:
-            assert_frame_equal(got, exp, check_row_order=False, **kwargs)
-        except Exception:
-            raise Mismatch(_first_line(first)) from None
-        notes.append("row order differs from the reference (fine unless the task asks for an order)")
+            assert_frame_equal(got, reference, check_row_order=True, **kwargs)
+        except AssertionError as err_ordered:
+            if ordered:
+                error = error or err_ordered
+                continue
+            try:
+                assert_frame_equal(got, reference, check_row_order=False, **kwargs)
+            except Exception as err_unordered:
+                error = error or err_unordered
+                continue
+            notes.append("row order differs from the reference (fine unless the task asks for an order)")
+        if rounded_note:
+            notes.append(rounded_note)
+        return
+    raise Mismatch(_first_line(error))
+
+
+def _align_columns(
+    got: pl.DataFrame, exp: pl.DataFrame, notes: list[str], ordered: bool
+) -> pl.DataFrame:
+    """Rename / reorder ``got``'s columns to ``exp``'s.
+
+    Columns present in both are matched by name, the remaining ones by position.
+    With ``ordered=True`` the column order must match as well.
+    """
+    if got.columns == exp.columns:
+        return got
+    shared = set(got.columns) & set(exp.columns)
+    got_rest = [c for c in got.columns if c not in shared]
+    exp_rest = [c for c in exp.columns if c not in shared]
+    mapping = dict(zip(got_rest, exp_rest))
+    renamed = [mapping.get(c, c) for c in got.columns]
+
+    if ordered and renamed != exp.columns:
+        raise Mismatch(f"column order differs: you have {got.columns}")
+    if mapping:
+        pairs = ", ".join(f"{g!r} ~ {e!r}" for g, e in mapping.items())
+        notes.append(f"column names differ from the reference ({pairs})")
+    elif renamed != exp.columns:
+        notes.append("column order differs from the reference")
+    return got.rename(mapping).select(exp.columns)
+
+
+def _dtype_family(dt: pl.DataType) -> Any:
+    if dt.is_numeric():
+        return "number"
+    if dt == pl.String or isinstance(dt, (pl.Categorical, pl.Enum)) or dt in (pl.Categorical, pl.Enum):
+        return "text"
+    return dt.base_type()
+
+
+def _check_dtypes(got: pl.DataFrame, exp: pl.DataFrame, notes: list[str]) -> None:
+    """Numeric width, int vs float and String vs Categorical are fine; other kinds must match."""
+    for col in exp.columns:
+        g, e = got.schema[col], exp.schema[col]
+        if g == e or pl.Null in (g, e):
+            continue
+        gf, ef = _dtype_family(g), _dtype_family(e)
+        if gf != ef:
+            raise Mismatch(f"column {col!r} has dtype {g}, which is not the expected kind of data")
+        if gf not in ("number",):
+            notes.append(f"column {col!r} has dtype {g}, reference has {e}")
+
+
+def _round_like(got: pl.DataFrame, exp: pl.DataFrame) -> tuple[pl.DataFrame, str] | None:
+    """If float columns of ``got`` are rounded (>= 2 decimals) but the reference is not,
+    return the reference rounded the same way (plus a note)."""
+    changes: dict[str, int] = {}
+    for col in exp.columns:
+        if not (exp.schema[col].is_float() and got.schema[col].is_numeric()):
+            continue
+        g = got[col].cast(pl.Float64).fill_nan(None)
+        e = exp[col].fill_nan(None)
+        for k in range(2, 10):
+            off = (g - g.round(k)).abs().max()
+            if off is None or off < 1e-12:
+                diff = (e - e.round(k)).abs().max()
+                if diff is not None and diff >= 1e-12:
+                    changes[col] = k
+                break
+    if not changes:
+        return None
+    rounded = exp.with_columns(pl.col(c).round(k) for c, k in changes.items())
+    desc = ", ".join(f"{c!r} to {k} decimals" for c, k in changes.items())
+    return rounded, f"matches the reference rounded ({desc})"
 
 
 def _first_line(err: Exception) -> str:
@@ -293,6 +393,8 @@ def _compare(got: Any, exp: Any, notes: list[str], ordered: bool) -> None:
 
     # --- polars dtypes / schemas ------------------------------------------ #
     if isinstance(exp, (pl.DataType, type)) and not isinstance(exp, list):
+        if not isinstance(got, (pl.DataType, type)):
+            raise Mismatch(f"expected a data type (e.g. pl.Int64), got {type(got).__name__}")
         if got != exp:
             raise Mismatch(f"you have {got!r}")
         return

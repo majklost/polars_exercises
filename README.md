@@ -1,7 +1,14 @@
 # Polars Exercises
 
 A [polars](https://pola.rs) port of [guipsamora/pandas_exercises](https://github.com/guipsamora/pandas_exercises)
-(work in progress: chapter 01 is converted, the original pandas README follows below).
+(chapters 01-11 are converted; the original pandas README follows below).
+
+Questions that only make sense with a pandas index (`set_index`, `.loc`, `resample` on a
+DatetimeIndex, ...) are rewritten into their polars counterparts, and `11_Indexing` is a new
+exercise about selecting rows and columns without an index. A few datasets needed changes:
+`Getting_Financial_Data` uses a local snapshot in `data/` (pandas_datareader no longer works),
+`Investor_Flow_of_Funds_US` is pinned to the 2015 version of its dataset, and
+`World_Food_Facts` needs a manual download from Kaggle.
 
 ## Setup
 
@@ -34,13 +41,18 @@ check("q5", q5)        # ✅ q5: correct
 The reference is the polars `solutions.py` next to the exercise (pandas is not used).
 The check ignores differences that do not change the result (integer vs float width,
 column names/order, row order, a 1x1 DataFrame instead of a scalar, ...) and prints a note when it did.
-Use `check("q5", q5, ordered=True)` when the order matters and `reveal=True` to see the reference answer.
+Steps where the order matters already come with `check("q5", q5, ordered=True)`, which also
+requires the column order to match. Use `reveal=True` to see the reference answer.
 
 ## Maintainer tools
 
 * `tools/convert_pandas.py <folder>`: original notebooks -> `solutions_pandas.py`
 * `tools/build.py <folder>`: generates `exercises.py/.ipynb` from `solutions.py` (never overwrites
-  existing exercises unless `--force-exercises`) and executes `solutions.ipynb`.
+  existing exercises unless `--force-exercises`) and executes `solutions.ipynb`
+  (`--exercises-only` leaves `solutions.ipynb` alone).
+* `tools/selftest.py [folder ...]`: runs every `solutions.py`, checks each reference answer against
+  itself and that `exercises.py` asks for exactly the same answers.
+* `Template/solutions.py`: starting point for a new exercise.
 
 ---
 

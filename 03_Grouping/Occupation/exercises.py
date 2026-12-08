@@ -1,0 +1,102 @@
+# ---
+# jupyter:
+#   jupytext:
+#     formats: ipynb,py:percent
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#       format_version: '1.3'
+#       jupytext_version: 1.19.8
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %%
+# Answer checker: check("q5", q5) compares your answer with the reference solution.
+from checker import check
+
+# %% [markdown]
+# # Occupation - GroupBy
+#
+# ### Introduction:
+#
+# Special thanks to: https://github.com/justmarkham for sharing the dataset and materials.
+#
+# **Polars note:** `group_by` returns the groups in no particular order (pass `maintain_order=True`
+# or `.sort()` the result if you want a stable order). Unless a step asks for an order,
+# the order of the rows does not matter for the checks.
+#
+# ### Step 1. Import the necessary libraries
+
+# %%
+
+# %% [markdown]
+# ### Step 2. Import the dataset from this [address](https://raw.githubusercontent.com/justmarkham/DAT8/master/data/u.user).
+
+# %% [markdown]
+# ### Step 3. Assign it to a variable called users.
+#
+# The file is separated by `|`. (The pandas version makes `user_id` the index;
+# in polars it is an ordinary column.)
+
+# %%
+
+# %% [markdown]
+# ### Step 4. Discover what is the mean age per occupation
+#
+# A DataFrame with the columns `occupation` and `age` (the mean age).
+
+# %%
+q4 = ...
+check("q4", q4)
+q4
+
+# %% [markdown]
+# ### Step 5. Discover the male ratio per occupation and sort it from the most to the least
+#
+# The male ratio is the percentage (0 to 100) of users with gender `M`.
+# Answer with a DataFrame with the columns `occupation` and `male_ratio`, sorted by `male_ratio`
+# descending. The order matters here: check it with `check("q5", q5, ordered=True)`.
+#
+# Hint: no `apply` needed. The mean of a boolean expression is the share of `True` values.
+
+# %%
+q5 = ...
+check("q5", q5, ordered=True)
+q5
+
+# %% [markdown]
+# ### Step 6. For each occupation, calculate the minimum and maximum ages
+#
+# A DataFrame with the columns `occupation`, `min`, `max`.
+
+# %%
+q6 = ...
+check("q6", q6)
+q6
+
+# %% [markdown]
+# ### Step 7. For each combination of occupation and gender, calculate the mean age
+#
+# A DataFrame with the columns `occupation`, `gender` and `age` (the mean age).
+
+# %%
+q7 = ...
+check("q7", q7)
+q7
+
+# %% [markdown]
+# ### Step 8. For each occupation present the percentage of women and men
+#
+# A DataFrame with the columns `occupation`, `gender` and `percentage` (0 to 100),
+# one row per combination that occurs in the data.
+#
+# Hint: count the users per occupation and gender, then divide by the total of the occupation
+# with a window expression: `.over("occupation")`.
+
+# %%
+q8 = ...
+check("q8", q8)
+q8
